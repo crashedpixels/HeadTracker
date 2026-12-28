@@ -37,11 +37,9 @@ driver modes were only tested with stand-in drivers.
 
 ## Build
 
-GitHub builds both apps on every push to `main`. To publish a release, push a version tag:
-
-```bash
-git tag v0.1.1 && git push origin v0.1.1
-```
+GitHub builds both apps on every push to `main`. To publish a release, open
+[Build and release](https://github.com/crashedpixels/HeadTracker/actions/workflows/release.yml),
+press **Run workflow** and enter a new version such as `v0.1.0`. Pushing a version tag also works.
 
 Versions starting with `v0.` are marked as pre-releases. To build by hand, run
 `src/build_linux.sh` on Linux, or `src/build_windows.sh` in Git Bash on Windows (or on Linux
