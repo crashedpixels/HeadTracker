@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Head Control
+Comment=Look around in games with your iPhone
+Exec=head-control
+Icon=head-control
+Categories=Game;
+Terminal=false
+StartupWMClass=Head-control
