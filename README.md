@@ -9,6 +9,11 @@ Your head can drive:
 - the left or right stick of a virtual Xbox 360 controller
 - any keyboard keys or controller buttons, one per direction
 
+## Download
+
+Get `HeadControl.exe` (Windows) or `HeadControl-x86_64.AppImage` (Linux) from the
+[releases page](https://github.com/crashedpixels/HeadTracker/releases).
+
 ## Use
 
 1. In VTube Studio on the iPhone, turn on **3rd Party PC Clients** (bottom of the
@@ -32,17 +37,20 @@ driver modes were only tested with stand-in drivers.
 
 ## Build
 
-Both scripts run on 64-bit Linux and write to the top folder:
+GitHub builds both apps on every push to `main`. To publish a release, push a version tag:
 
 ```bash
-src/build_linux.sh
+git tag v0.1.1 && git push origin v0.1.1
 ```
 
-```bash
-src/build_windows.sh
-```
-
-The Windows build needs `wine64` and Python 3 with pip. It bundles `ViGEmClient.dll` (MIT
-licence) from the [vgamepad](https://pypi.org/project/vgamepad/) package.
+Versions starting with `v0.` are marked as pre-releases. To build by hand, run
+`src/build_linux.sh` on Linux, or `src/build_windows.sh` in Git Bash on Windows (or on Linux
+with `wine64`). The exe bundles `ViGEmClient.dll` (MIT license) from the
+[vgamepad](https://pypi.org/project/vgamepad/) package.
 
 `head_control.py` is an older Windows command-line version that can also move the mouse.
+
+## License
+
+[GNU General Public License v3.0](LICENSE). The apps also contain Python, Tcl/Tk and, on
+Windows, ViGEmClient, which keep their own licenses.

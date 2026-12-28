@@ -1,0 +1,80 @@
+# Builds both apps on every push to main, and publishes them as a release
+# when a version tag such as v0.1.0 is pushed. 0.x versions are pre-releases.
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: src/build_linux.sh
+      - name: Check that the AppImage opens and stays open
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+          code=0
+          timeout 15 xvfb-run -a ./HeadControl-x86_64.AppImage --appimage-extract-and-run || code=$?
+          test "$code" = 124
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: HeadControl-x86_64.AppImage
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - run: WORK="$PWD/work" src/build_windows.sh
+      - name: Check simulated iPhone to key presses
+        run: work/python/python.exe tests/windows_check.py
+      - name: Check that the exe opens and stays open
+        shell: pwsh
+        run: |
+          $app = Start-Process ./HeadControl.exe -PassThru
+          Start-Sleep 15
+          if ($app.HasExited) { throw "HeadControl.exe closed with code $($app.ExitCode)" }
+          if (-not (Get-Process HeadControl | Where-Object MainWindowTitle -eq "Head Control")) {
+            throw "The Head Control window did not open"
+          }
+          Stop-Process -Name HeadControl
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: HeadControl.exe
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd files
+          sha256sum HeadControl* | tee SHA256SUMS.txt
+          extra=()
+          case "$TAG" in v0.*|*-*) extra+=(--prerelease) ;; esac
+          gh release create "$TAG" HeadControl.exe HeadControl-x86_64.AppImage SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Head Control $TAG" \
+            --generate-notes "${extra[@]}"
