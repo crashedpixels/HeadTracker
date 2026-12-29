@@ -10,11 +10,12 @@ ALWAYS_OPEN = ("joystick", "keys")   # there before the game starts
 DEFAULT_OUTPUT = "joystick"
 FONT = "sans-serif"
 FIX_NOTE = ". Restart your PC to finish"
-EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
-UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_ABSBIT = 0x40045564, 0x40045565, 0x40045567
+EV_SYN, EV_KEY, EV_REL, EV_ABS = 0, 1, 2, 3
+UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_RELBIT, UI_SET_ABSBIT = 0x40045564, 0x40045565, 0x40045566, 0x40045567
 UI_DEV_CREATE, UI_DEV_DESTROY = 0x5501, 0x5502
 UI_DEV_SETUP, UI_ABS_SETUP = 0x405C5503, 0x401C5504
 BTN_TRIGGER, BTN_THUMB = 0x120, 0x121
+MOUSE_BUTTONS = (0x110, 0x111, 0x112)   # never pressed, but without them it is no mouse
 KEYBOARD_CODES = range(1, 249)
 DEFAULT_BUTTONS = {"up": [103, "Up"], "down": [108, "Down"],
                    "left": [105, "Left"], "right": [106, "Right"]}
@@ -24,13 +25,17 @@ PAD_KEYS = (0x130, 0x131, 0x133, 0x134, 0x136, 0x137, 0x13A, 0x13B, 0x13C, 0x13D
 
 
 class Device:
-    def __init__(self, name, ids, keys, axes=None):
+    def __init__(self, name, ids, keys, axes=None, wheels=()):
         axes = axes or {}
         self.fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
         try:
             fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_KEY)
             for key in keys:
                 fcntl.ioctl(self.fd, UI_SET_KEYBIT, key)
+            if wheels:
+                fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_REL)
+            for axis in wheels:
+                fcntl.ioctl(self.fd, UI_SET_RELBIT, axis)
             if axes:
                 fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_ABS)
             for axis, (low, high) in axes.items():
@@ -64,6 +69,8 @@ def open_device(kind):
                       (BTN_TRIGGER, BTN_THUMB), {0: STICK, 1: STICK})
     if kind == "keys":
         return Device("Head Control Keys", (0x1209, 0x0002, 1), KEYBOARD_CODES)
+    if kind == "mouse":
+        return Device("Head Control Mouse", (0x1209, 0x0003, 1), MOUSE_BUTTONS, wheels=(0, 1))
     # Same ids and layout as a wired Xbox 360 controller, so games know it.
     return Device("Head Control Gamepad", (0x045E, 0x028E, 0x0110), PAD_KEYS,
                   {0: STICK, 1: STICK, 2: (0, 255), 3: STICK, 4: STICK, 5: (0, 255),
