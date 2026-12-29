@@ -11,8 +11,12 @@ fetch() { [ -f "$2" ] || { curl -sSLf -o "$2.part" "$1" && mv "$2.part" "$2"; };
 cd "$work"
 fetch "$PY" py.tgz
 echo "$PY_SUM  py.tgz" | sha256sum -c -
-fetch $AI/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage appimagetool
-fetch $AI/type2-runtime/releases/download/continuous/runtime-x86_64 runtime
+fetch $AI/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage appimagetool
+fetch $AI/type2-runtime/releases/download/20251108/runtime-x86_64 runtime
+sha256sum -c - <<'S'
+ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool
+2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime
+S
 chmod +x appimagetool
 
 rm -rf AppDir && mkdir -p AppDir/app

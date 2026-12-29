@@ -46,8 +46,6 @@ Versions starting with `v0.` are marked as pre-releases. To build by hand, run
 with `wine64`). The exe bundles `ViGEmClient.dll` (MIT license) from the
 [vgamepad](https://pypi.org/project/vgamepad/) package.
 
-`head_control.py` is an older Windows command-line version that can also move the mouse.
-
 ## License
 
 [GNU General Public License v3.0](LICENSE). The apps also contain Python, Tcl/Tk and, on

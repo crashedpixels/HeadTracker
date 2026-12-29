@@ -1,11 +1,11 @@
-# Builds both apps on every push to main. Publishes them as a release when started
+# Tests and builds both apps on every push. Publishes them as a release when started
 # with "Run workflow", or when a version tag such as v0.1.0 is pushed.
 # 0.x versions are pre-releases.
 name: Build and release
 
 on:
   push:
-    branches: [main]
+    branches: [main, "claude/**"]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -22,6 +22,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      - name: Test the engine
+        run: python3 -m unittest discover -s tests
       - run: src/build_linux.sh
       - name: Check that the AppImage opens and stays open
         run: |
