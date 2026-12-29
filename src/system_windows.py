@@ -34,7 +34,7 @@ def driver_missing(key):
 
 # ---------- keyboard ----------
 
-class MOUSEINPUT(ctypes.Structure):   # only here so INPUT gets its full size
+class MOUSEINPUT(ctypes.Structure):
     _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("data", wintypes.DWORD),
                 ("flags", wintypes.DWORD), ("time", wintypes.DWORD),
                 ("extra", ctypes.c_size_t)]
@@ -64,6 +64,16 @@ class Keyboard:
             # Windows refuses this while an administrator's window has focus. That
             # must not stop the app, so the result is not checked.
             user32.SendInput(1, ctypes.byref(item), ctypes.sizeof(INPUT))
+
+    def close(self):
+        pass
+
+
+class Mouse:
+    def send(self, events):
+        moved = {axis: value for _, axis, value in events}
+        item = INPUT(0, INPUTUNION(mi=MOUSEINPUT(moved.get(0, 0), moved.get(1, 0), 0, 0x0001, 0, 0)))
+        user32.SendInput(1, ctypes.byref(item), ctypes.sizeof(INPUT))
 
     def close(self):
         pass
@@ -165,7 +175,7 @@ class Joystick:
 
 
 def open_device(kind):
-    return {"keys": Keyboard, "pad": Pad, "joystick": Joystick}[kind]()
+    return {"keys": Keyboard, "mouse": Mouse, "pad": Pad, "joystick": Joystick}[kind]()
 
 
 # ---------- everything else ----------

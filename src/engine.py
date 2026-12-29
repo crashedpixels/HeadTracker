@@ -6,6 +6,7 @@ import socket
 import sys
 import threading
 import time
+from pathlib import Path
 
 if sys.platform == "win32":
     import system_windows as system
@@ -16,18 +17,24 @@ STALE_AFTER = 0.5     # seconds without a face before the view returns to centre
 LISTEN_PORT = 21413   # fixed, so it can be allowed in a firewall
 AXIS_MAX = 32767
 
-OUTPUTS = ("joystick", "pad_left", "pad_right", "keys")
+OUTPUTS = ("joystick", "pad_left", "pad_right", "mouse", "keys")
 DIRECTIONS = ("up", "down", "left", "right")
 
 DEFAULTS = {
     "ip": "", "port": 21412, "output": system.DEFAULT_OUTPUT,
     "range": 30.0,        # degrees of head turn for full deflection
     "deadzone": 2.0, "smoothing": 0.08, "key_angle": 10.0,
+    "mouse_speed": 1200.0,   # points per second at full deflection
     # key code and shown name of the button for each direction
     "buttons": system.DEFAULT_BUTTONS,
     "invert_x": False, "invert_y": False,
     "signs": None,        # which way the phone counts right / up
+    # The settings above are those of the chosen profile. The others wait in "profiles".
+    "profile": "Default", "profiles": {},
 }
+# What each game can have its own of
+PROFILE_KEYS = ("output", "range", "deadzone", "smoothing", "key_angle", "mouse_speed",
+                "buttons", "invert_x", "invert_y")
 
 
 def settings_path():
@@ -40,29 +47,61 @@ def good_button(value):
             and isinstance(value[1], str))
 
 
-def load_settings():
-    settings = copy.deepcopy(DEFAULTS)
-    try:
-        saved = json.loads(settings_path().read_text())
-        for key, default in DEFAULTS.items():
-            value = saved.get(key, default)
-            if key == "signs":
-                if value in ([1, 1], [1, -1], [-1, 1], [-1, -1]):
-                    settings[key] = value
-            elif key == "buttons":
-                for name in DIRECTIONS:
-                    if good_button(value.get(name)):
-                        settings[key][name] = value[name]
-            elif key == "output":
-                if value in OUTPUTS:
-                    settings[key] = value
-            elif isinstance(default, float) and type(value) in (int, float):
-                settings[key] = float(value)
-            elif type(value) is type(default):
+def clean(saved, keys=tuple(DEFAULTS)):
+    """Whatever was saved, give back settings that work."""
+    settings = {key: copy.deepcopy(DEFAULTS[key]) for key in keys}
+    if not isinstance(saved, dict):
+        return settings
+    for key, default in settings.items():
+        value = saved.get(key, default)
+        if key == "signs":
+            if value in ([1, 1], [1, -1], [-1, 1], [-1, -1]):
                 settings[key] = value
-    except (OSError, ValueError, AttributeError, TypeError):
-        pass
+        elif key == "buttons":
+            for name in DIRECTIONS:
+                if isinstance(value, dict) and good_button(value.get(name)):
+                    settings[key][name] = value[name]
+        elif key == "profiles":
+            if isinstance(value, dict):
+                settings[key] = {name: clean(p, PROFILE_KEYS) for name, p in value.items()}
+        elif key == "output":
+            if value in OUTPUTS:
+                settings[key] = value
+        elif isinstance(default, float):
+            if type(value) in (int, float) and math.isfinite(value):
+                settings[key] = float(value)
+        elif type(value) is type(default):
+            settings[key] = value
     return settings
+
+
+def load_settings():
+    try:
+        return clean(json.loads(settings_path().read_text()))
+    except (OSError, ValueError):
+        return clean(None)
+
+
+def use_profile(settings, name):
+    """Put the current profile away and take out this one. A new one starts as a copy."""
+    if name == settings["profile"]:
+        return
+    now = {key: copy.deepcopy(settings[key]) for key in PROFILE_KEYS}
+    others = {**settings["profiles"], settings["profile"]: now}
+    settings.update(copy.deepcopy(others.pop(name, now)))
+    settings.update(profile=name, profiles=others)
+
+
+def export_settings(settings, path):
+    Path(path).write_text(json.dumps({"app": "Head Control", "settings": settings}, indent=2))
+
+
+def import_settings(path):
+    """The settings in this file. ValueError if it isn't one of ours."""
+    data = json.loads(Path(path).read_text())
+    if not isinstance(data, dict) or data.get("app") != "Head Control":
+        raise ValueError("That isn't a Head Control settings file.")
+    return clean(data.get("settings"))
 
 
 def save_settings(settings):
@@ -76,7 +115,7 @@ def save_settings(settings):
 # ---------- virtual devices ----------
 
 # Events use Linux's numbering; system_windows.py translates them.
-EV_KEY, EV_ABS = 1, 3
+EV_KEY, EV_REL, EV_ABS = 1, 2, 3
 PAD_BUTTONS = {
     0x130: "A", 0x131: "B", 0x133: "X", 0x134: "Y",
     0x136: "Left bumper", 0x137: "Right bumper", 0x13A: "Back", 0x13B: "Start",
@@ -97,7 +136,7 @@ class DriverMissing(OSError):
 
 
 class Output:
-    """Up to three virtual devices: a joystick, a keyboard and a controller.
+    """Up to four virtual devices: a joystick, a keyboard, a controller and a mouse.
 
     The controller is only plugged in once it is needed, because games switch to
     controller mode when they see one.
@@ -116,7 +155,7 @@ class Output:
             raise
 
     def need(self, kind):
-        """The "joystick", "keys" or "pad" device, opened on first use."""
+        """The "joystick", "keys", "pad" or "mouse" device, opened on first use."""
         if kind not in self.devices:
             self.devices[kind] = self.open_device(kind)
         return self.devices[kind]
@@ -132,6 +171,11 @@ class Output:
             elif self.sticks.get(name, (0, 0)) != (0, 0):
                 self._stick(name, 0, 0)
         self._buttons(set(codes))
+
+    def move(self, x, y):
+        """Move the mouse by this many points, right/down positive."""
+        if x or y:
+            self.need("mouse").send([(EV_REL, 0, x), (EV_REL, 1, y)])
 
     def _stick(self, name, x, y):
         if self.sticks.get(name, (0, 0)) == (x, y):
@@ -249,6 +293,7 @@ class Engine:
         self.center = None
         self.paused = False
         self.x = self.y = 0.0
+        self.owed = (0.0, 0.0)   # parts of a point the mouse still has to move
         self.turned = set()      # directions whose button is held
         self.steps = []          # calibration steps still to do
         self.step_time = 0.0
@@ -282,7 +327,7 @@ class Engine:
                 kinds = {"pad" if b[0] in PAD_BUTTONS else "keys"
                          for b in self.settings["buttons"].values()}
             else:
-                kinds = {"joystick" if mode == "joystick" else "pad"}
+                kinds = {mode if mode in ("joystick", "mouse") else "pad"}
             if self.output:
                 try:
                     for kind in kinds:
@@ -392,7 +437,7 @@ class Engine:
             self.y += (target[1] - self.y) * blend
             if self.output:
                 try:
-                    self._send(now)
+                    self._send(now, dt)
                 except OSError as e:
                     self.output.close()
                     self.output, self.output_error = None, e
@@ -410,7 +455,7 @@ class Engine:
         return tuple(math.copysign(min(max(abs(a) - dead, 0) / span, 1), a)
                      for a in (self.x, self.y))
 
-    def _send(self, now):
+    def _send(self, now, dt):
         mode, buttons = self.settings["output"], self.settings["buttons"]
         if self.sweep:
             target, start = self.sweep
@@ -425,6 +470,11 @@ class Engine:
             if done:
                 self.sweep = None
             return
+        if mode == "mouse":
+            self.turned = set()
+            self.output.set()
+            self._move_mouse(dt)
+            return
         if mode != "keys":
             self.turned = set()
             self.output.set(mode, *self.view())
@@ -437,6 +487,14 @@ class Engine:
                 turned.add(name)
         self.turned = turned
         self.output.set(codes={buttons[name][0] for name in turned})
+
+    def _move_mouse(self, dt):
+        """The further the head is turned, the faster the view turns, as with a thumbstick."""
+        speed = self.settings["mouse_speed"]
+        right, up = (math.copysign(abs(v) ** 1.5, v) * speed * dt for v in self.view())
+        x, y = self.owed[0] + right, self.owed[1] - up
+        self.owed = (x - int(x), y - int(y))
+        self.output.move(int(x), int(y))
 
     def _calibrate(self, pose, now):
         if not pose:

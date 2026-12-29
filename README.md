@@ -7,6 +7,7 @@ Your head can drive:
 
 - a flight joystick (best for Elite's headlook axes)
 - the left or right stick of a virtual Xbox 360 controller
+- the mouse, for games where the mouse turns the view
 - any keyboard keys or controller buttons, one per direction
 
 ## Download
@@ -23,6 +24,9 @@ Get `HeadControl.exe` (Windows) or `HeadControl-x86_64.AppImage` (Linux) from th
 
 F8 pauses, F9 recentres.
 
+**Profiles** keep separate controls for each game: open the menu next to **Profile** and choose
+**New, from this one**. **Save settings** and **Load settings** back everything up to a file.
+
 **Linux** needs access to `/dev/uinput`. The app offers to set this up.
 **Windows** needs [vJoy](https://github.com/BrunnerInnovation/vJoy/releases) for the flight
 joystick and [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) for the controller.
@@ -32,7 +36,7 @@ If the iPhone doesn't answer, allow incoming UDP port 21413 in your firewall.
 
 ## Status
 
-Tested with a simulated iPhone, on a Linux kernel in a VM and under Wine. The Windows
+Works on Linux with a real iPhone. On Windows it was tested with a simulated one. The Windows
 driver modes were only tested with stand-in drivers.
 
 ## Build

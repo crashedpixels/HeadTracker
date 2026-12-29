@@ -1,4 +1,6 @@
 """Checks the Windows path from a simulated iPhone to real key presses."""
+import ctypes
+import ctypes.wintypes
 import json
 import socket
 import sys
@@ -61,6 +63,21 @@ try:
     check("down", {"down"})
     head["found"] = False
     check("face lost", set())
+    # The mouse: Windows moves the pointer, so see where it went
+    head.update(x=0, y=0, found=True)
+    settings["output"] = "mouse"
+    app.open_output()
+    time.sleep(1)
+    point = ctypes.wintypes.POINT()
+    user32 = engine.system.user32
+    user32.SetCursorPos(300, 300)
+    head["x"] = 12
+    time.sleep(0.5)
+    head["x"] = 0
+    user32.GetCursorPos(ctypes.byref(point))
+    print(f"mouse: {point.x}, {point.y}")
+    if point.x <= 300 or abs(point.y - 300) > 5:
+        sys.exit("mouse: expected it to the right")
 finally:
     app.stop()
 print("ok")

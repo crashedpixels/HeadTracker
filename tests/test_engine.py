@@ -19,10 +19,13 @@ class Device:
     """Remembers what was sent to it."""
 
     def __init__(self):
-        self.now, self.closed = {}, False
+        self.now, self.closed, self.moved = {}, False, [0, 0]
 
     def send(self, events):
         self.now.update({(kind, code): value for kind, code, value in events})
+        for kind, axis, value in events:
+            if kind == engine.EV_REL:
+                self.moved[axis] += value
 
     def held(self):
         return {code for (kind, code), value in self.now.items() if kind == engine.EV_KEY and value}
@@ -91,6 +94,36 @@ class EngineTests(unittest.TestCase):
         self.look(app, -90, 0)
         self.assertEqual(self.devices["pad"].now[3, 3], -engine.AXIS_MAX)
         self.assertNotIn((3, 0), self.devices["pad"].now)
+
+    def test_mouse_turns_faster_the_further_the_head_does(self):
+        app = self.engine(output="mouse", mouse_speed=1000.0)
+        mouse = self.devices["mouse"]
+
+        def moved_in_a_second(x, y):
+            self.look(app, x, y)
+            mouse.moved = [0, 0]
+            self.run_for(app, 1)
+            return mouse.moved
+
+        self.assertEqual(moved_in_a_second(1, -1), [0, 0])  # in the dead zone
+        x, y = moved_in_a_second(90, 0)
+        self.assertAlmostEqual(x, 1000, delta=3)
+        self.assertEqual(y, 0)
+        x, y = moved_in_a_second(0, 16)  # halfway, and up is minus
+        self.assertAlmostEqual(y, -1000 * 0.5 ** 1.5, delta=3)
+        self.assertAlmostEqual(moved_in_a_second(-3, 0)[0], -1000 * (1 / 28) ** 1.5, delta=1.5)  # slow, but not lost
+        app.toggle_pause()
+        self.run_for(app, 1)
+        mouse.moved = [0, 0]
+        self.run_for(app, 1)
+        self.assertEqual(mouse.moved, [0, 0])
+
+    def test_leaving_the_joystick_for_the_mouse_centres_it(self):
+        app = self.engine(output="joystick")
+        self.look(app, 90, 0)
+        app.settings["output"] = "mouse"
+        self.run_for(app, 0.1)
+        self.assertEqual(self.devices["joystick"].now[3, 0], 0)
 
     def test_turning_past_360_degrees(self):
         app = self.engine(output="keys")
@@ -187,6 +220,34 @@ class PhoneTests(unittest.TestCase):
 
 
 class SettingsTests(unittest.TestCase):
+    def test_profiles_keep_their_own_settings(self):
+        s = engine.clean({"output": "joystick", "range": 40, "ip": "10.0.0.5", "signs": [1, -1]})
+        engine.use_profile(s, "Shooter")
+        self.assertEqual((s["output"], s["range"]), ("joystick", 40.0))  # starts as a copy
+        s.update(output="mouse", range=20.0, buttons={**s["buttons"], "up": [30, "A"]})
+        engine.use_profile(s, "Default")
+        self.assertEqual((s["output"], s["range"], s["ip"], s["signs"]), ("joystick", 40.0, "10.0.0.5", [1, -1]))
+        self.assertEqual(s["buttons"], engine.DEFAULTS["buttons"])
+        s = engine.clean(json.loads(json.dumps(s)))
+        engine.use_profile(s, "Shooter")
+        self.assertEqual((s["output"], s["range"], s["buttons"]["up"], list(s["profiles"])), ("mouse", 20.0, [30, "A"], ["Default"]))
+
+    def test_settings_go_to_a_file_and_back(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "s.json")
+            s = engine.clean({"range": 40, "ip": "10.0.0.5"})
+            engine.use_profile(s, "Shooter")
+            engine.export_settings(s, path)
+            self.assertEqual(engine.import_settings(path), s)
+            for text in ("{broken", "[]", '{"app": "DummyDeck", "settings": {}}'):
+                path.write_text(text)
+                with self.assertRaises(ValueError):
+                    engine.import_settings(path)
+            path.write_text('{"app": "Head Control", "settings": {"range": NaN, "profiles": {"A": 5, "B": {"output": "mouse", "range": "x"}}}}')
+            s = engine.import_settings(path)
+            self.assertEqual(s["range"], 30.0)
+            self.assertEqual([(p["output"], p["range"]) for p in s["profiles"].values()], [(engine.DEFAULTS["output"], 30.0), ("mouse", 30.0)])
+
     def test_bad_values_are_replaced_and_good_ones_kept(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(engine.system, "config_folder", lambda: Path(folder)):
             self.assertEqual(engine.load_settings(), engine.DEFAULTS)

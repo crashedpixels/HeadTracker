@@ -5,7 +5,7 @@ import sys
 import threading
 import time
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 import engine as eng
 from engine import system
@@ -29,6 +29,9 @@ HELP = {
 """ + HELP_END,
 }
 HELP["pad_right"] = HELP["pad_left"]
+HELP["mouse"] = """For games where the mouse turns the view.
+The further you turn your head, the faster the view turns. Face the screen and it stops.
+The mouse moves outside the game too, so press F8 to pause it for menus and the desktop."""
 
 
 class App:
@@ -119,15 +122,30 @@ class App:
             b = ttk.Button(row, text=text, command=action)
             b.pack(side="left", padx=(0, 8))
             self.phone_buttons.append(b)
+        row = ttk.Frame(left)
+        row.pack(anchor="w", side="bottom", pady=(14, 0))
+        for text, action in (("Save settings\u2026", self.export), ("Load settings\u2026", self.load)):
+            ttk.Button(row, text=text, command=action).pack(side="left", padx=(0, 8))
         self.pause_button = ttk.Button(left, command=self.engine.toggle_pause, width=14)
         self.pause_button.pack(anchor="w", pady=(8, 0))
         self.phone_buttons.append(self.pause_button)
+
+        row = ttk.Frame(right)
+        row.pack(anchor="w", pady=(0, 12))
+        ttk.Label(row, text="Profile", style="Head.TLabel").pack(side="left", padx=(0, 10))
+        self.profile = ttk.Menubutton(row, width=22)
+        self.profile.pack(side="left")
+        self.profile_menu = tk.Menu(self.profile, tearoff=False, bg=PANEL, fg=FG,
+                                    activebackground=ACCENT, activeforeground="#14161a")
+        self.profile.configure(menu=self.profile_menu)
+        self.show_profiles()
 
         ttk.Label(right, text="Control", style="Head.TLabel").pack(anchor="w")
         self.output = tk.StringVar(value=self.settings["output"])
         for value, text in (("joystick", "Flight joystick (best for Elite)"),
                             ("pad_left", "Controller: left stick"),
                             ("pad_right", "Controller: right stick"),
+                            ("mouse", "Mouse: turns the view while your head is turned"),
                             ("keys", "Buttons: held while your head is turned")):
             ttk.Radiobutton(right, text=text, value=value, variable=self.output,
                             command=self.change_output
@@ -136,12 +154,13 @@ class App:
         grid = ttk.Frame(right)
         grid.pack(anchor="w", pady=(12, 0))
         self.button_frame = ttk.Frame(grid)
-        self.button_frame.grid(row=4, column=0, columnspan=3, sticky="w")
+        self.button_frame.grid(row=5, column=0, columnspan=3, sticky="w")
         self._button_pickers(self.button_frame)
         self._slider(grid, 0, "range", "Head turn for full look", 10, 60, "{:.0f}\u00b0")
         self._slider(grid, 1, "deadzone", "Ignore small movement", 0, 8, "{:.1f}\u00b0")
         self._slider(grid, 2, "smoothing", "Smoothing", 0, 0.4, "{:.2f} s")
         self._slider(grid, 3, "key_angle", "Head turn to press", 4, 30, "{:.0f}\u00b0")
+        self._slider(grid, 4, "mouse_speed", "Top speed", 200, 4000, "{:.0f}")
         row = ttk.Frame(right)
         row.pack(anchor="w", pady=(6, 14))
         for key, text in (("invert_x", "Flip left/right"), ("invert_y", "Flip up/down")):
@@ -151,7 +170,8 @@ class App:
                             ).pack(side="left", padx=(0, 14))
             setattr(self, key, var)
 
-        ttk.Label(right, text="Set up Elite Dangerous", style="Head.TLabel").pack(anchor="w")
+        self.help_title = ttk.Label(right, style="Head.TLabel")
+        self.help_title.pack(anchor="w")
         self.help = ttk.Label(right, style="Dim.TLabel", wraplength=self.px(400))
         self.help.pack(anchor="w", pady=(4, 8))
         self.sweep_buttons = []
@@ -218,14 +238,98 @@ class App:
 
     def show_mode(self):
         """Show only what the chosen output uses."""
-        keys = self.settings["output"] == "keys"
-        for key, wanted in (("range", not keys), ("deadzone", not keys), ("key_angle", keys)):
+        keys, mouse = (self.settings["output"] == o for o in ("keys", "mouse"))
+        for key, wanted in (("range", not keys), ("deadzone", not keys), ("key_angle", keys),
+                            ("mouse_speed", mouse)):
             for widget in self.sliders[key]:
                 widget.grid() if wanted else widget.grid_remove()
         self.button_frame.grid() if keys else self.button_frame.grid_remove()
+        self.help_title.configure(text="Mouse" if mouse else "Set up Elite Dangerous")
         self.help.configure(text=HELP[self.settings["output"]])
-        (self.axis_row if keys else self.press_row).pack_forget()
-        (self.press_row if keys else self.axis_row).pack(anchor="w")
+        for row, wanted in ((self.axis_row, not keys and not mouse), (self.press_row, keys)):
+            row.pack(anchor="w") if wanted else row.pack_forget()
+
+    # -- profiles and files --
+
+    def show_profiles(self):
+        now, menu = self.settings["profile"], self.profile_menu
+        self.profile.configure(text=now)
+        menu.delete(0, "end")
+        for name in sorted([now, *self.settings["profiles"]], key=str.casefold):
+            menu.add_command(label=("\u2713  " if name == now else "    ") + name,
+                             command=lambda n=name: self.use_profile(n))
+        menu.add_separator()
+        menu.add_command(label="New, from this one\u2026", command=self.new_profile)
+        menu.add_command(label="Rename\u2026", command=self.rename_profile)
+        menu.add_command(label="Delete", command=self.delete_profile,
+                         state="normal" if self.settings["profiles"] else "disabled")
+
+    def ask_name(self, title, name=""):
+        name = simpledialog.askstring("Head Control", title, initialvalue=name, parent=self.root)
+        name = (name or "").strip()[:40]
+        if name and (name == self.settings["profile"] or name in self.settings["profiles"]):
+            messagebox.showinfo("Head Control", f"There already is a profile called {name}.")
+            return ""
+        return name
+
+    def new_profile(self):
+        name = self.ask_name("Name of the game:")
+        if name:
+            self.use_profile(name)
+
+    def rename_profile(self):
+        name = self.ask_name("New name:", self.settings["profile"])
+        if name:
+            self.change("profile", name)
+            self.show_profiles()
+
+    def delete_profile(self):
+        name = self.settings["profile"]
+        if messagebox.askokcancel("Head Control", f"Delete the profile {name}?"):
+            self.use_profile(min(self.settings["profiles"], key=str.casefold))
+            others = self.settings["profiles"]
+            self.change("profiles", {n: p for n, p in others.items() if n != name})
+            self.show_profiles()
+
+    def use_profile(self, name):
+        with self.engine.lock:
+            eng.use_profile(self.settings, name)
+        self.show_settings()
+
+    def show_settings(self):
+        """After many settings changed at once."""
+        self.stop_capture()
+        self.show_profiles()
+        self.output.set(self.settings["output"])
+        for key, (_, scale, _) in self.sliders.items():
+            scale.set(self.settings[key])
+        self.invert_x.set(self.settings["invert_x"])
+        self.invert_y.set(self.settings["invert_y"])
+        self.change_output()
+
+    def export(self):
+        path = filedialog.asksaveasfilename(
+            parent=self.root, initialfile="head-control-settings.json",
+            defaultextension=".json", filetypes=[("Settings", "*.json")])
+        if path:
+            try:
+                eng.export_settings(self.settings, path)
+            except OSError as e:
+                messagebox.showerror("Head Control", f"The file couldn't be saved: {e.strerror}")
+
+    def load(self):
+        path = filedialog.askopenfilename(parent=self.root, filetypes=[("Settings", "*.json")])
+        if not path:
+            return
+        try:
+            loaded = eng.import_settings(path)
+        except (OSError, ValueError):
+            messagebox.showerror("Head Control", "That isn't a Head Control settings file.")
+            return
+        with self.engine.lock:
+            self.settings.update(loaded)
+        self.ip.set(self.settings["ip"])
+        self.show_settings()
 
     def show_buttons(self):
         for name, picker in self.pickers.items():
